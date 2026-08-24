@@ -2033,3 +2033,80 @@ patrón en el `input` completo lo cubre igual, sin depender de saber de
 antemano qué campo se corrompió.
 
 ---
+
+## D-032 — Refactor de polling de "Analizar ahora" de job-based a estado de investigación (D-025 sin actualizar), y baja de `listReports`/`getReportVersion` por decisión ya tomada
+
+**Fecha:** 2026-08-23
+**Estado:** Resuelto
+
+**Contexto:** Al retomar el diseño de la Fase 7 del frontend desde otra
+sesión (revisión externa de `report.tsx`/`chat.tsx` ya construidos por
+D-025), se encontraron dos discrepancias entre lo documentado y el
+código real — mismo criterio de "leer la fuente, no el resumen" que ya
+aplicó D-002/D-006/etc.
+
+1. **Refactor de polling no documentado.** D-025 (punto 1) describe
+   `jobs.ts`/`use-jobs-api.ts` y un `pollReportJob` que esperaba
+   `DONE`/`FAILED` de un job. El código real de `chat.tsx` no usa
+   `jobs.ts` en ningún punto — el polling (`pollAnalysisStatus`/
+   `ensureAnalysisPolling`) deriva enteramente de
+   `investigation.currentStatus` vía `refreshInvestigation()`, con un
+   comentario propio explicando el motivo: el polling por `jobId`
+   vivía en una variable de closure atada a un solo `setTimeout`, y el
+   cleanup de `useFocusEffect` lo cancelaba ante cualquier blur de
+   pantalla (bloqueo, cambiar de app) sin que nada lo retomara nunca —
+   un bug real, no una preferencia de estilo. El fix es correcto y ya
+   está en producción (deploy confirmado en D-027), pero el cambio de
+   mecanismo nunca se registró como decisión propia — quedó solo como
+   comentario de código.
+2. **Confirmado con grep, no asumido**: se corrió
+   `Grep({pattern: "api/jobs|use-jobs-api|useJobsApi", path: "mobile/src"})`
+   sobre todo `mobile/src/`. Los únicos 4 matches fueron dentro del
+   propio `mobile/src/hooks/use-jobs-api.ts` (sus propios imports
+   `from '@/api/jobs'`, su propia declaración `export function
+   useJobsApi()`, y el string del mensaje de error interno
+   `'useJobsApi usado sin sesión activa'`) — ningún otro archivo de
+   `mobile/src/` los importa ni los usa. Tampoco existían
+   `jobs.spec.ts`/`use-jobs-api.spec.ts` (confirmado con
+   `Glob("**/jobs*.spec.ts")`, sin resultados). Huérfanos confirmados,
+   no solo sospechados.
+3. **`listReports`/`getReportVersion` en `api/reports.ts`** se habían
+   agregado en una tarea de tipos/cliente API previa a esta sesión,
+   sin revisar antes que D-025 (punto 1) ya había decidido
+   explícitamente no construir esa superficie ("Sin `listAll`/
+   `getVersion` — el mapa de pantallas solo pide la versión vigente").
+   Mismo criterio que D-005/D-026 (RSIA-001): no se construye ni se
+   deja código-cliente vivo para una pantalla que nadie pidió.
+   Confirmado también con grep (`listReports|getReportVersion` sobre
+   `mobile/src/`): los únicos 2 matches eran las propias declaraciones
+   de función en `reports.ts`, ningún importador.
+
+**Decisión:**
+
+1. Se elimina `mobile/src/api/jobs.ts` y
+   `mobile/src/hooks/use-jobs-api.ts` — confirmado sin ningún import
+   real en `mobile/src/` fuera de sus propios archivos/tests.
+2. El mecanismo de polling vigente y correcto es el de
+   `investigation.currentStatus` (D-025 queda desactualizado en ese
+   punto específico — esta entrada es la fuente de verdad de la
+   resolución real, mismo tratamiento que el propio Decisions Log le
+   da a discrepancias de este tipo con el Technical Spec).
+3. Se eliminan `listReports`/`getReportVersion` de
+   `mobile/src/api/reports.ts` — quedan solo `requestAnalysis`/
+   `getLatest`, que es lo único que el mapa de pantallas usa hoy. Los
+   tipos completos del contrato (`mobile/src/types/report.ts`) NO se
+   tocan — son mirror correcto del schema real independientemente de
+   qué rutas consuma hoy el cliente, y no cuestan nada mantenerlos.
+   Si más adelante se decide construir historial de versiones, es una
+   decisión de producto nueva (mismo tratamiento que D-003/D-005), no
+   una reversión de esta.
+
+**Consecuencias:** Ver `mobile/src/api/reports.ts` (sin `listReports`/
+`getReportVersion`), archivos eliminados `mobile/src/api/jobs.ts` y
+`mobile/src/hooks/use-jobs-api.ts`. `tsc`/`eslint` verificados tras el
+cambio. Si en el futuro se necesita un mecanismo de jobId genérico
+para otra función asíncrona, evaluar si conviene reintroducirlo con el
+mismo cuidado que esta vez le faltó (documentar el mecanismo elegido
+como decisión propia, no dejarlo solo en comentarios de código).
+
+---

@@ -1,120 +1,42 @@
 import { apiFetch } from './client';
+import type { Report } from '@/types/report';
 
-/**
- * Tipado 1:1 contra `docs/technical-spec/contracts/report-json.schema.ts`
- * (el contrato real de `Report.reportJson`) y el modelo Prisma `Report`.
- * Sin `listAll`/`getVersion` todavía — el mapa de pantallas (§12.3)
- * solo pide la versión vigente del informe, no un historial de
- * versiones (alcance nuevo no pedido).
- */
-export type UrgencyLevel = 'LOW' | 'MODERATE' | 'HIGH' | 'CRITICAL';
-
-export type EvidenceCompatibility =
-  | 'VERY_COMPATIBLE'
-  | 'COMPATIBLE'
-  | 'PARTIALLY_COMPATIBLE'
-  | 'LOW_COMPATIBILITY'
-  | 'INSUFFICIENT_EVIDENCE';
-
-export type EvidenceFileType = 'IMAGE' | 'VIDEO' | 'AUDIO';
-
-export interface EvidenceReference {
-  evidenceId: string | null;
-  description: string;
-}
-
-export interface ReportHypothesis {
-  hypothesisId: string;
-  name: string;
-  whatIsIt: string;
-  whyItMightBeHappening: string;
-  compatibility: EvidenceCompatibility;
-  supportingEvidence: EvidenceReference[];
-  contradictingEvidence: EvidenceReference[];
-  missingInformation: string[];
-  likelyPartsInvolved: string[];
-}
-
-export interface EvidenceConsidered {
-  vehicle: {
-    brand: string;
-    model: string;
-    year: number;
-    autoRetrieved: boolean;
-  };
-  symptoms: string[];
-  filesAnalyzed: {
-    evidenceId: string;
-    type: EvidenceFileType;
-    summary: string | null;
-  }[];
-  identifiedVariables: { name: string; value: string }[];
-}
-
-export interface CostEstimate {
-  available: boolean;
-  approximateRange?: { min: number; max: number; currency: string };
-  relativeLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
-  disclaimer?: string;
-}
-
-export interface RepairTimeEstimate {
-  available: boolean;
-  approximateRange?: { min: number; max: number; unit: 'hours' };
-  relativeLevel?: 'LOW' | 'MEDIUM' | 'HIGH';
-  disclaimer?: string;
-}
-
-export interface ReferencedDocument {
-  documentId: string;
-  chunkId: string;
-  title: string;
-  sourceType: string;
-  citedIn: string;
-}
-
-export interface ReportJson {
-  schemaVersion: string;
-  summary: string;
-  urgency: {
-    level: UrgencyLevel;
-    explanation: string;
-    safetyWarning?: string;
-  };
-  hypotheses: ReportHypothesis[];
-  evidenceConsidered: EvidenceConsidered;
-  whatToCheckFirst: string[];
-  costEstimate: CostEstimate;
-  estimatedRepairTime: RepairTimeEstimate;
-  limitations: string[];
-  referencedDocuments: ReferencedDocument[];
-  simplifiedExplanation: string;
-  flags: {
-    insufficientEvidence: boolean;
-    contradictoryEvidence: boolean;
-    multipleIndependentProblems: boolean;
-  };
-  traceability: {
-    generatedByModel: string;
-    generatedAt: string;
-    reportVersion: number;
-  };
-}
-
-export interface Report {
-  id: string;
-  investigationId: string;
-  reportVersion: number;
-  reportJson: ReportJson;
-  generatedByModel: string;
-  generatedAt: string;
-  isLatest: boolean;
-}
+// Re-exportado tal cual desde `@/types/report` (mirror del contrato,
+// ver ese archivo) para no romper a quienes ya importan estos tipos
+// desde `@/api/reports` (`use-reports-api.ts`, `report.tsx`).
+export type {
+  UrgencyLevel,
+  EvidenceCompatibility,
+  EvidenceFileType,
+  EvidenceReference,
+  ReportHypothesis,
+  EvidenceConsidered,
+  CostEstimate,
+  RepairTimeEstimate,
+  ReferencedDocument,
+  ReportJson,
+  Report,
+} from '@/types/report';
 
 export interface RequestAnalysisResult {
   jobId: string;
 }
 
+/**
+ * Tipado 1:1 contra `backend/src/reports/reports.controller.ts`, las 2
+ * rutas que el mapa de pantallas usa hoy (D-025/D-032) — sin
+ * `listReports`/`getReportVersion`: esa superficie (historial de
+ * versiones) se decidió explícitamente no construirla (D-025 punto 1),
+ * y se agregó por error en una tarea previa sin revisar esa decisión.
+ * Ninguna de las dos hace manejo especial de un 404: mismo criterio que
+ * el resto de `mobile/src/api/*.ts` (p. ej. `investigations.ts
+ * findOne`) — un 404 esperado (sin informe todavía) se propaga igual
+ * que cualquier otro estado no-ok, como `ApiError`. Distinguir
+ * "esperado" de "error real" es responsabilidad de quien llama, no de
+ * esta capa (ningún archivo de `api/` hoy hace ese chequeo por
+ * `statusCode` — solo los hooks `use-*-api.ts` lo hacen, y únicamente
+ * para 401 → logout).
+ */
 export function requestAnalysis(
   investigationId: string,
   accessToken: string,
