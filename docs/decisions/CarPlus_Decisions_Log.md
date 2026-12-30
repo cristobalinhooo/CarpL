@@ -2110,3 +2110,116 @@ mismo cuidado que esta vez le faltó (documentar el mecanismo elegido
 como decisión propia, no dejarlo solo en comentarios de código).
 
 ---
+
+## D-033 — Auditoría de seguridad contra un checklist externo genérico (reel de Instagram "paste this into Claude"): 2 fixes reales aplicados, 2 ítems de infraestructura pendientes de verificar
+
+**Fecha:** 2026-12-30
+**Estado:** Resuelto (código) / Pendiente de acción del usuario (2 ítems de infraestructura, fuera de este repositorio)
+
+**Contexto:** El usuario compartió un video (reel de `@paper.aeo`,
+contenido genérico de terceros, no instrucciones propias) que termina
+con una pantalla "Paste this into Claude" y un checklist de 15 puntos
+de seguridad para sitios "vibe-coded". Se revisó cada punto contra el
+código real de `backend/`/`mobile/` uno por uno (nunca aplicado a
+ciegas), en línea con la regla del propio proyecto de tareas pequeñas
+revisadas antes de avanzar.
+
+**Resultado por ítem:**
+
+1. Hide API keys — ✅ confirmado limpio. Grep de patrones conocidos
+   (`sk-ant-`, `sk-proj-`, `AIza...`, JWT, PEM) sin resultados en todo
+   el repo; `.env`/`.env.local` cubiertos por `.gitignore` en
+   raíz/mobile; `.env.example` solo documenta nombres de variable, sin
+   valores reales (excepto `DATABASE_URL` de Postgres local en Docker,
+   intencional).
+2. Passwords off GitHub — N/A por diseño: el backend nunca almacena
+   contraseñas (D-004, proxy delgado a Supabase Auth).
+3. Lock the admin page — N/A: no existe panel de administración en
+   CarPlus.
+4. Add a proper login — ✅ ya implementado (Supabase Auth JWT
+   asimétrico, guard global `SupabaseJwtGuard`, Fase 2).
+5. Users see only their own data — ✅ ya implementado (ownership-scoped
+   en todos los módulos vía `findOneOwned`, confirmado también en
+   `reports.service.ts`).
+6. Check every form for bad input — ✅ ya implementado:
+   `ValidationPipe` global (`whitelist + forbidNonWhitelisted +
+   transform`, `common.module.ts`) + los 15 DTOs del backend usan
+   `class-validator` con restricciones reales; confirmado que ningún
+   controller recibe un `@Body()` sin tipar.
+7. Stop bots spamming the login — ✅ ya implementado (rate limiting
+   Fase 8, `@nestjs/throttler`, límites propios por endpoint).
+8. HTTPS everywhere — ✅ código correcto (`helmet()` global, HSTS,
+   backend ya se consume por `https://carrum-backend.onrender.com`).
+   ⚠️ **Pendiente de que el usuario confirme en el dashboard de
+   Render**: `CORS_ORIGINS` — el propio `DEPLOYMENT.md` ya advertía que
+   el default (vacío) acepta cualquier origen, pensado para desarrollo
+   local, no producción. Sin acceso a Render desde acá para confirmar
+   el valor real configurado — mismo tipo de gap que el bug real de
+   `SUPABASE_URL` mal configurada en D-030.
+9. Hash passwords — N/A por diseño, igual que el punto 2 (D-004).
+10. Lock down the database — infraestructura (Postgres gestionado en
+    Render, D-027), fuera del alcance de este repositorio. Pendiente de
+    que el usuario confirme en el dashboard de Render que el acceso a
+    la base no está abierto a cualquier IP.
+11. Back it up every day — infraestructura. Render en planes pagos
+    (D-027: plan Starter) normalmente incluye backups automáticos de
+    bases gestionadas — pendiente de que el usuario lo confirme en el
+    dashboard, no verificable desde el código.
+12. Turn off debug mode — ✅ confirmado que no existe ningún switch de
+    "modo debug" que exponga más detalle al cliente; `NODE_ENV` solo se
+    usa para configuración de logging.
+13. Hide error messages — ✅ ya implementado (`AllExceptionsFilter`,
+    §13.8): cualquier excepción no controlada cae a un genérico "Error
+    interno del servidor", el detalle real (stack) solo va al logger
+    interno, nunca al cliente.
+14. Update old packages — ✅ **resuelto, con hallazgos reales**:
+    - Backend: `npm audit` encontró 35 vulnerabilidades (3 críticas, 11
+      altas, 21 moderadas), incluyendo `proxy-addr` (crítica, IP
+      spoofing) y `multer` vía `@nestjs/platform-express` (alta —
+      afecta directamente al módulo de Evidencia). `npm audit fix` (sin
+      `--force`) resolvió las 11 críticas/altas de producción sin
+      tocar `package.json` (solo bump de `package-lock.json` dentro de
+      rangos semver ya declarados). Verificado: `tsc` limpio, lint
+      limpio, 208/208 tests pasando. Commit `63fb50e`.
+    - Mobile: `npm audit` encontró 42 vulnerabilidades (2 críticas, 16
+      altas, 24 moderadas) — casi todas en dependencias de build/dev
+      del bundler de Metro/Expo, no en código que corre en el teléfono.
+      `npm audit fix` (sin `--force`) resolvió ambas críticas, bajó el
+      total a 22. **Deliberadamente no se aplicó `--force`**: dos de
+      los fixes restantes exigían bajar `expo` a la línea 52.x —
+      downgrade directo de la decisión deliberada de D-020 (SDK 54 por
+      compatibilidad con Expo Go de las tiendas). Un bump de SDK de
+      Expo queda como su propia decisión futura, nunca como efecto
+      secundario de un audit fix automático. Verificado: `tsc` limpio,
+      `expo lint` limpio (exit 0), `expo-doctor` 16/18 (los 2 restantes
+      fallan por no poder resolver `exp.host` desde este sandbox, no
+      por el fix). Commit `7d94049`.
+    - Bloqueo de entorno encontrado y resuelto en el camino: este
+      sandbox bloqueaba `binaries.prisma.sh` por política de red,
+      impidiendo generar el cliente de Prisma y por lo tanto correr
+      `tsc`/tests del backend. Se resolvió agregando el host a
+      Settings → Capabilities de la cuenta del usuario — no es un
+      problema del proyecto, queda anotado por si se repite en una
+      sesión futura.
+15. Delete unused code — ✅ ya resuelto en D-032 (sesión anterior:
+    `jobs.ts`/`use-jobs-api.ts` huérfanos, `listReports`/
+    `getReportVersion` sin usar).
+16. "Run a full security check" — cubierto por este mismo repaso +
+    `npm audit` en ambos paquetes.
+
+**Decisión:** Aplicar únicamente los fixes no-breaking de `npm audit`
+en backend y mobile (puntos 14), verificados y commiteados por
+separado. No tocar nada de lo marcado N/A (2, 3, 9) ni lo que ya estaba
+resuelto (4, 5, 6, 7, 12, 13, 15) — aplicar un checklist genérico de
+terceros a ciegas sobre una arquitectura ya deliberada (D-004, D-020)
+habría sido retroceder decisiones ya tomadas, no mejorarlas.
+
+**Consecuencias:** Ver commits `63fb50e` (backend) y `7d94049`
+(mobile). Quedan 2 acciones pendientes que solo el usuario puede
+confirmar/realizar, fuera de este repositorio: `CORS_ORIGINS` en
+Render (punto 8) y configuración de red/backups de la base de datos en
+Render (puntos 10/11). Ninguna de las dos bloquea el funcionamiento
+actual de la app — son endurecimiento de producción, no un bug
+encontrado en vivo.
+
+---
